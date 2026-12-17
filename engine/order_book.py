@@ -10,14 +10,18 @@ class OrderBook:
         self.asks = {}        # price -> queue of waiting sell orders
         self.bid_prices = []  # heap of -price, so the highest bid comes out first
         self.ask_prices = []  # heap of price, so the lowest ask comes out first
+        self.orders = {}      # order id -> order, only while resting in the book
 
     def add_order(self, order):
         trades = []
 
         if order.side == Side.BUY:
             # match against the cheapest sells, while their price <= my price
-            while self.ask_prices and self.ask_prices[0] <= order.price and order.quantity > 0:
-                best_price = self.ask_prices[0]
+            while order.quantity > 0:
+                best_price = self._best_ask()
+                if best_price is None or best_price > order.price:
+                    break
+
                 queue = self.asks[best_price]
                 resting = queue[0]                      # oldest sell at this price
 
@@ -30,14 +34,18 @@ class OrderBook:
 
                 if resting.quantity == 0:
                     queue.popleft()
+                    del self.orders[resting.id]
                 if not queue:
                     del self.asks[best_price]
                     heapq.heappop(self.ask_prices)
 
         else:
             # match against the highest buys, while their price >= my price
-            while self.bid_prices and -self.bid_prices[0] >= order.price and order.quantity > 0:
-                best_price = -self.bid_prices[0]        # heap stores negatives
+            while order.quantity > 0:
+                best_price = self._best_bid()
+                if best_price is None or best_price < order.price:
+                    break
+
                 queue = self.bids[best_price]
                 resting = queue[0]                      # oldest buy at this price
 
@@ -50,6 +58,7 @@ class OrderBook:
 
                 if resting.quantity == 0:
                     queue.popleft()
+                    del self.orders[resting.id]
                 if not queue:
                     del self.bids[best_price]
                     heapq.heappop(self.bid_prices)
@@ -58,6 +67,31 @@ class OrderBook:
             self._rest(order)
 
         return trades
+
+    def cancel_order(self, order_id):
+        """Remove a resting order. Returns True if cancelled, False if not found."""
+        order = self.orders.pop(order_id, None)
+        if order is None:
+            return False
+
+        book = self.bids if order.side == Side.BUY else self.asks
+        queue = book[order.price]
+        queue.remove(order)
+        if not queue:
+            del book[order.price]    # its price stays in the heap and is skipped later
+        return True
+
+    def _best_ask(self):
+        """Lowest sell price in the book, skipping stale heap entries."""
+        while self.ask_prices and self.ask_prices[0] not in self.asks:
+            heapq.heappop(self.ask_prices)
+        return self.ask_prices[0] if self.ask_prices else None
+
+    def _best_bid(self):
+        """Highest buy price in the book, skipping stale heap entries."""
+        while self.bid_prices and -self.bid_prices[0] not in self.bids:
+            heapq.heappop(self.bid_prices)
+        return -self.bid_prices[0] if self.bid_prices else None
 
     def _rest(self, order):
         """Put an unmatched order into the book to wait."""
@@ -70,3 +104,4 @@ class OrderBook:
             book[order.price] = deque()
             heapq.heappush(heap, key)
         book[order.price].append(order)
+        self.orders[order.id] = order

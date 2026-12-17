@@ -63,3 +63,60 @@ def test_sell_matches_resting_buy():
     trades = book.add_order(Order(Side.SELL, price=100, quantity=10))
     assert trades[0].price == 101
     assert trades[0].buy_id == buy.id
+
+
+def test_cancel_resting_order():
+    book = OrderBook()
+    buy = Order(Side.BUY, price=100, quantity=10)
+    book.add_order(buy)
+
+    assert book.cancel_order(buy.id) is True
+    assert 100 not in book.bids
+
+
+def test_cancel_unknown_order_returns_false():
+    book = OrderBook()
+    assert book.cancel_order(999) is False
+
+
+def test_cancelled_order_does_not_match():
+    book = OrderBook()
+    sell = Order(Side.SELL, price=100, quantity=10)
+    book.add_order(sell)
+    book.cancel_order(sell.id)
+
+def test_cancel_keeps_other_orders_and_their_priority():
+    book = OrderBook()
+    first = Order(Side.SELL, price=100, quantity=5)
+    second = Order(Side.SELL, price=100, quantity=5)
+    third = Order(Side.SELL, price=100, quantity=5)
+    book.add_order(first)
+    book.add_order(second)
+    book.add_order(third)
+
+    book.cancel_order(first.id)
+    trades = book.add_order(Order(Side.BUY, price=100, quantity=5))
+    assert trades[0].sell_id == second.id
+
+
+def test_cannot_cancel_a_filled_order():
+    book = OrderBook()
+    sell = Order(Side.SELL, price=100, quantity=5)
+    book.add_order(sell)
+    book.add_order(Order(Side.BUY, price=100, quantity=5))
+
+    assert book.cancel_order(sell.id) is False
+
+
+def test_stale_price_is_skipped_after_cancel():
+    book = OrderBook()
+    cheap = Order(Side.SELL, price=100, quantity=5)
+    dear = Order(Side.SELL, price=101, quantity=5)
+    book.add_order(cheap)
+    book.add_order(dear)
+    book.cancel_order(cheap.id)          # 100 is now stale in the heap
+
+    trades = book.add_order(Order(Side.BUY, price=101, quantity=5))
+    assert len(trades) == 1
+    assert trades[0].price == 101
+    assert trades[0].sell_id == dear.id
