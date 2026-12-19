@@ -19,7 +19,9 @@ class OrderBook:
             # match against the cheapest sells, while their price <= my price
             while order.quantity > 0:
                 best_price = self._best_ask()
-                if best_price is None or best_price > order.price:
+                if best_price is None:
+                    break
+                if not order.is_market and best_price > order.price:
                     break
 
                 queue = self.asks[best_price]
@@ -43,7 +45,9 @@ class OrderBook:
             # match against the highest buys, while their price >= my price
             while order.quantity > 0:
                 best_price = self._best_bid()
-                if best_price is None or best_price < order.price:
+                if best_price is None:
+                    break
+                if not order.is_market and best_price < order.price:
                     break
 
                 queue = self.bids[best_price]
@@ -63,7 +67,8 @@ class OrderBook:
                     del self.bids[best_price]
                     heapq.heappop(self.bid_prices)
 
-        if order.quantity > 0:                          # leftover waits in the book
+        # leftover limit orders wait in the book; leftover market orders are dropped
+        if order.quantity > 0 and not order.is_market:
             self._rest(order)
 
         return trades

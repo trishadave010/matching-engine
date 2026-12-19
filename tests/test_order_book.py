@@ -85,6 +85,10 @@ def test_cancelled_order_does_not_match():
     book.add_order(sell)
     book.cancel_order(sell.id)
 
+    trades = book.add_order(Order(Side.BUY, price=100, quantity=10))
+    assert trades == []
+
+
 def test_cancel_keeps_other_orders_and_their_priority():
     book = OrderBook()
     first = Order(Side.SELL, price=100, quantity=5)
@@ -120,3 +124,45 @@ def test_stale_price_is_skipped_after_cancel():
     assert len(trades) == 1
     assert trades[0].price == 101
     assert trades[0].sell_id == dear.id
+
+
+def test_market_buy_walks_up_the_book():
+    book = OrderBook()
+    book.add_order(Order(Side.SELL, price=100, quantity=3))
+    book.add_order(Order(Side.SELL, price=101, quantity=5))
+
+    trades = book.add_order(Order(Side.BUY, price=None, quantity=6))
+
+    assert [(t.price, t.quantity) for t in trades] == [(100, 3), (101, 3)]
+    assert book.asks[101][0].quantity == 2
+
+
+def test_market_order_leftover_is_dropped():
+    book = OrderBook()
+    book.add_order(Order(Side.SELL, price=100, quantity=4))
+
+    trades = book.add_order(Order(Side.BUY, price=None, quantity=10))
+
+    assert len(trades) == 1
+    assert trades[0].quantity == 4
+    assert book.bids == {}        # the unfilled 6 did not rest
+    assert book.orders == {}
+
+
+def test_market_order_on_empty_book_does_nothing():
+    book = OrderBook()
+    trades = book.add_order(Order(Side.BUY, price=None, quantity=5))
+    assert trades == []
+    assert book.bids == {}
+
+
+def test_market_sell_hits_highest_bid_first():
+    book = OrderBook()
+    book.add_order(Order(Side.BUY, price=99, quantity=5))
+    book.add_order(Order(Side.BUY, price=100, quantity=5))
+
+    trades = book.add_order(Order(Side.SELL, price=None, quantity=5))
+
+    assert len(trades) == 1
+    assert trades[0].price == 100
+    assert 99 in book.bids        # the lower bid is untouched
