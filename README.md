@@ -64,10 +64,25 @@ python main.py
 ```bash
 python -m pytest
 ```
+## Performance
+
+`benchmark.py` replays 50,000 random operations (80% new orders, 20% cancels) with a fixed random seed, so every run does the same work. Profiling with `cProfile` showed cancellation taking about 60% of the run time: each cancel scanned a queue, and every comparison in that scan used the dataclass's field-by-field `__eq__`.
+
+| Version | Time (best of 5) | Throughput |
+|---|---|---|
+| Before: queue scan with field-by-field comparison | 0.52 s | ~96,000 ops/s |
+| After: identity comparison and lazy cancellation | 0.14 s | ~357,000 ops/s |
+
+Two changes made the difference:
+
+1. `Order` compares by identity (`eq=False`) instead of comparing every field.
+2. Cancelling flags the order as cancelled and skips it when it reaches the front of its queue, so cancelling no longer scans the book.
+
+Measured on a laptop, with the old and new code timed back to back. Absolute numbers vary by machine.
 
 ## Roadmap
 
 - [x] v0.1: Order book with limit orders, price-time priority, partial fills
 - [x] v0.2: Market orders, cancellations, CI with GitHub Actions
-- [ ] v0.3: Benchmarks and profiling
+- [x] v0.3: Benchmarks and profiling.
 - [ ] v1.0: Live order book over WebSockets (FastAPI)
