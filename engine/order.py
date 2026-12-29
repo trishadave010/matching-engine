@@ -12,13 +12,14 @@ class Side(Enum):
 _ids = itertools.count(1)
 
 
-@dataclass
+@dataclass(eq=False)            # compare orders by identity, which is much faster
 class Order:
     side: Side
     price: Optional[float]      # None means a market order
     quantity: int
     id: int = field(default_factory=lambda: next(_ids))
     timestamp: float = field(default_factory=time.time)
+    cancelled: bool = False     # set when the order is cancelled while resting
 
     @property
     def is_market(self):
