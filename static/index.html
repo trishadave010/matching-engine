@@ -1,1 +1,230 @@
-<h1>Order book</h1>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matching Engine: live order book</title>
+<style>
+  :root {
+    --bg: #0f1419; --panel: #171d25; --line: #2a323d; --text: #e6e9ee; --muted: #8b95a3;
+    --buy: #2ebd85; --sell: #f6465d; --buy-bg: rgba(46,189,133,.18); --sell-bg: rgba(246,70,93,.18);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; justify-content: space-between;
+           padding: 14px 24px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  .status { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--sell); }
+  .dot.on { background: var(--buy); }
+  main { display: grid; grid-template-columns: minmax(320px, 1.2fr) minmax(300px, 1fr); gap: 20px;
+         padding: 20px 24px; max-width: 1100px; margin: 0 auto; }
+  @media (max-width: 780px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+       margin: 0 0 12px; font-weight: 600; }
+  .row { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px 8px;
+         font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 14px;
+         font-variant-numeric: tabular-nums; }
+  .row span:last-child { text-align: right; }
+  .row .bar { position: absolute; top: 0; bottom: 0; right: 0; z-index: 0; border-radius: 3px; }
+  .row span { position: relative; z-index: 1; }
+  .head { color: var(--muted); font-size: 12px; }
+  .ask .bar { background: var(--sell-bg); } .ask span:first-child { color: var(--sell); }
+  .bid .bar { background: var(--buy-bg); } .bid span:first-child { color: var(--buy); }
+  .mid { text-align: center; padding: 10px 0; margin: 6px 0; border-top: 1px solid var(--line);
+         border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .mid b { color: var(--text); font-size: 16px; }
+  .empty { color: var(--muted); font-size: 13px; padding: 6px 8px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  input, select { width: 100%; padding: 8px 10px; background: var(--bg); color: var(--text);
+                  border: 1px solid var(--line); border-radius: 6px; font-size: 14px; }
+  input:disabled { opacity: .45; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; }
+  .check input { width: auto; }
+  button { padding: 9px 14px; border: 0; border-radius: 6px; font-size: 14px; font-weight: 600;
+           cursor: pointer; background: #3b82f6; color: white; }
+  button.secondary { background: #2a323d; }
+  button.running { background: var(--sell); }
+  .actions { display: flex; gap: 10px; margin-top: 14px; }
+  .actions button { flex: 1; }
+  #message { min-height: 20px; font-size: 13px; color: var(--muted); margin-top: 10px; }
+  .gap { height: 14px; }
+  .trade { display: grid; grid-template-columns: 1fr 1fr; padding: 3px 8px;
+           font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; }
+  .trade span:last-child { text-align: right; color: var(--muted); }
+  .trade.buy span:first-child { color: var(--buy); } .trade.sell span:first-child { color: var(--sell); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Matching Engine · live order book</h1>
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">connecting…</span></div>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>Order book</h2>
+    <div class="row head"><span>Price</span><span>Quantity</span></div>
+    <div id="asks"></div>
+    <div class="mid" id="mid">–</div>
+    <div id="bids"></div>
+  </section>
+
+  <section>
+    <div class="panel">
+      <h2>Place an order</h2>
+      <div class="two">
+        <div><label for="side">Side</label>
+          <select id="side"><option value="buy">Buy</option><option value="sell">Sell</option></select></div>
+        <div><label for="quantity">Quantity</label>
+          <input id="quantity" type="number" min="1" step="1" value="10"></div>
+      </div>
+      <label for="price">Limit price</label>
+      <input id="price" type="number" min="0.01" step="0.01" value="100">
+      <label class="check"><input type="checkbox" id="market"> Market order (any price)</label>
+      <div class="actions"><button id="place">Place order</button></div>
+
+      <label for="cancelId">Cancel an order by ID</label>
+      <div class="two"><input id="cancelId" type="number" min="1" placeholder="Order ID">
+        <button class="secondary" id="cancel">Cancel</button></div>
+      <div id="message"></div>
+    </div>
+
+    <div class="gap"></div>
+    <div class="panel">
+      <h2>Simulation</h2>
+      <button id="sim" style="width:100%">Start random order flow</button>
+    </div>
+
+    <div class="gap"></div>
+    <div class="panel">
+      <h2>Recent trades</h2>
+      <div id="trades"><div class="empty">No trades yet</div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let center = 100;          // used by the simulation to keep prices realistic
+let liveIds = [];          // ids of orders the simulation placed and may cancel
+
+// ---------- drawing the book ----------
+function levelRows(levels, cls, maxQty) {
+  if (!levels.length) return '<div class="empty">no orders</div>';
+  return levels.map(l => {
+    const width = Math.max(4, (l.quantity / maxQty) * 100);
+    return `<div class="row ${cls}"><div class="bar" style="width:${width}%"></div>` +
+           `<span>${l.price.toFixed(2)}</span><span>${l.quantity}</span></div>`;
+  }).join('');
+}
+
+function render(state) {
+  const { bids, asks } = state.book;
+  const maxQty = Math.max(1, ...bids.map(l => l.quantity), ...asks.map(l => l.quantity));
+  $('asks').innerHTML = levelRows([...asks].reverse(), 'ask', maxQty);   // best ask sits next to the middle
+  $('bids').innerHTML = levelRows(bids, 'bid', maxQty);
+
+  if (bids.length && asks.length) {
+    const spread = asks[0].price - bids[0].price;
+    $('mid').innerHTML = `spread <b>${spread.toFixed(2)}</b> · mid <b>${((asks[0].price + bids[0].price) / 2).toFixed(2)}</b>`;
+  } else {
+    $('mid').textContent = '–';
+  }
+
+  if (state.trades.length) {
+    center = state.trades[0].price;
+    // orders get increasing ids, so the newer side is the one that crossed the spread
+    $('trades').innerHTML = state.trades.slice(0, 12).map(t =>
+      `<div class="trade ${t.buy_id > t.sell_id ? 'buy' : 'sell'}">` +
+      `<span>${t.price.toFixed(2)}</span><span>${t.quantity}</span></div>`).join('');
+  }
+}
+
+// ---------- live connection ----------
+function connect() {
+  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.onopen = () => { $('dot').classList.add('on'); $('statusText').textContent = 'live'; };
+  ws.onmessage = (event) => render(JSON.parse(event.data));
+  ws.onclose = () => {
+    $('dot').classList.remove('on');
+    $('statusText').textContent = 'reconnecting…';
+    setTimeout(connect, 1000);
+  };
+}
+connect();
+
+// ---------- placing and cancelling orders ----------
+async function sendOrder(order) {
+  const response = await fetch('/orders', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(order),
+  });
+  if (!response.ok) throw new Error('order rejected');
+  return response.json();
+}
+
+$('market').onchange = () => { $('price').disabled = $('market').checked; };
+
+$('place').onclick = async () => {
+  const order = { side: $('side').value, quantity: parseInt($('quantity').value, 10) };
+  if (!$('market').checked) order.price = parseFloat($('price').value);
+  try {
+    const result = await sendOrder(order);
+    const filled = result.trades.reduce((sum, t) => sum + t.quantity, 0);
+    $('message').textContent = `Order #${result.id}: ${filled} filled` +
+      (result.resting ? ', rest is waiting in the book.' : '.');
+    $('cancelId').value = result.resting ? result.id : '';
+  } catch (error) {
+    $('message').textContent = 'That order was rejected. Check the price and quantity.';
+  }
+};
+
+$('cancel').onclick = async () => {
+  const id = $('cancelId').value;
+  if (!id) return;
+  const response = await fetch('/orders/' + id, { method: 'DELETE' });
+  $('message').textContent = response.ok ? `Order #${id} cancelled.` : `Order #${id} not found or already filled.`;
+};
+
+// ---------- random order flow for demos ----------
+let timer = null;
+const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+
+function randomOrder() {
+  if (Math.random() < 0.1) center += Math.random() < 0.5 ? -1 : 1;     // let the market drift
+  const side = Math.random() < 0.5 ? 'buy' : 'sell';
+  const quantity = rand(1, 20);
+  if (Math.random() < 0.1) return { side, quantity };                   // market order
+  const aggressive = Math.random() < 0.15;                              // crosses the spread
+  const offset = aggressive ? -rand(0, 2) : 1 + rand(0, 4);
+  const price = Math.max(1, Math.round(side === 'buy' ? center - offset : center + offset));
+  return { side, price, quantity };
+}
+
+async function tick() {
+  try {
+    if (liveIds.length && Math.random() < 0.15) {
+      const id = liveIds.splice(rand(0, liveIds.length - 1), 1)[0];
+      await fetch('/orders/' + id, { method: 'DELETE' });
+    } else {
+      const result = await sendOrder(randomOrder());
+      if (result.resting) { liveIds.push(result.id); if (liveIds.length > 200) liveIds.shift(); }
+    }
+  } catch (error) { /* ignore: the next tick tries again */ }
+}
+
+$('sim').onclick = () => {
+  if (timer) {
+    clearInterval(timer); timer = null;
+    $('sim').textContent = 'Start random order flow'; $('sim').classList.remove('running');
+  } else {
+    timer = setInterval(tick, 200);
+    $('sim').textContent = 'Stop random order flow'; $('sim').classList.add('running');
+  }
+};
+</script>
+</body>
+</html>
